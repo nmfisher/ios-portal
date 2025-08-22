@@ -47,7 +47,7 @@ struct AccessibilityTreeClickables {
 
     // Heuristics for interactive classes
     static let interactiveClasses: Set<String> = [
-        "Button", "Cell", "TextField", "Switch", "Slider", "CollectionViewCell", "TableViewCell", "Link", "Stepper", "ImageButton", "TabBarButton", "SegmentedControl", "PageIndicator", "Picker", "DisclosureTriangle", "MenuItem", "TextView", "Text", "StaticText"
+        "Button", "Cell", "TextField", "TextFieldSecure", "SearchField", "Switch", "Slider", "CollectionViewCell", "TableViewCell", "Link", "Stepper", "ImageButton", "TabBarButton", "SegmentedControl", "PageIndicator", "Picker", "DisclosureTriangle", "MenuItem", "TextView", "Text", "StaticText"
     ]
 
     // Extracts clickables from the debugDescription
@@ -76,7 +76,39 @@ struct AccessibilityTreeClickables {
             // Extract properties
             let text = (components.first(where: { $0.hasPrefix("label:") })?.dropFirst(6).trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) ?? "")
             let identifier = (components.first(where: { $0.hasPrefix("identifier:") })?.dropFirst(11).trimmingCharacters(in: CharacterSet(charactersIn: "\" ")) ?? "")
-            let bounds = (components.last(where: { $0.hasPrefix("{{") && $0.contains("}, {") }) ?? "")
+            
+            // Enhanced bounds extraction to handle different coordinate formats
+            var bounds = ""
+            // First try standard format: {{x,y},{w,h}}
+            if let standardBounds = components.last(where: { $0.hasPrefix("{{") && $0.contains("}, {") }) {
+                bounds = standardBounds
+            } else {
+                // Try to reconstruct bounds from scattered coordinates (x.y, z.w}, {a.b, c.d format)
+                let coordComponents = components.filter { component in
+                    let trimmed = component.trimmingCharacters(in: .whitespaces)
+                    return trimmed.contains(".") && (trimmed.contains(",") || trimmed.contains("}"))
+                }
+                
+                if coordComponents.count >= 2 {
+                    // Try to find x, y coordinates and width, height
+                    let coordPattern = try! NSRegularExpression(pattern: #"(\d+\.?\d*)"#)
+                    var coordinates: [String] = []
+                    
+                    for component in coordComponents.prefix(2) {
+                        let matches = coordPattern.matches(in: component, range: NSRange(component.startIndex..., in: component))
+                        for match in matches {
+                            if let range = Range(match.range, in: component) {
+                                coordinates.append(String(component[range]))
+                            }
+                        }
+                        if coordinates.count >= 4 { break }
+                    }
+                    
+                    if coordinates.count >= 4 {
+                        bounds = "{{\(coordinates[0]), \(coordinates[1])}, {\(coordinates[2]), \(coordinates[3])}}"
+                    }
+                }
+            }
             let node = Node(
                 text: text.isEmpty ? className : text,
                 className: className,
